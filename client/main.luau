@@ -6,8 +6,12 @@ local UIS = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 
 local Config = require(RS:WaitForChild("AdminConfig"))
-local rf = RS:WaitForChild("AdminRF")
+local rf = RS:WaitForChild("AdminRF", 15)
 local lp = Players.LocalPlayer
+if not rf then
+	warn("[AdminPanel] AdminRF missing. Is AdminServer running?")
+	return
+end
 
 if not rf:InvokeServer("IsAdmin") then
 	return
@@ -127,9 +131,31 @@ local window = make("Frame", {
 }, gui)
 corner(window, 24)
 stroke(window, 0.88)
-surface(window, 0.12)
+surface(window, 0.3)
 addBlur(window, Config.WindowBlur)
 local scale = make("UIScale", { Scale = 1 }, window)
+
+-- drag by the top bar (created first so buttons render above it)
+local dragBar = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 68) }, window)
+local dragging, dragStart, startPos = false, Vector3.zero, window.Position
+dragBar.InputBegan:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = i.Position
+		startPos = window.Position
+		i.Changed:Connect(function()
+			if i.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+		end)
+	end
+end)
+UIS.InputChanged:Connect(function(i)
+	if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+		local d = i.Position - dragStart
+		window.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+	end
+end)
 
 local toastLabel -- forward
 
@@ -146,7 +172,10 @@ local function toast(msg)
 	end)
 end
 
+local openToken = 0
 local function setOpen(open)
+	openToken += 1
+	local mine = openToken
 	if open then
 		window.Visible = true
 		scale.Scale = 0.95
@@ -154,7 +183,7 @@ local function setOpen(open)
 	else
 		tw(scale, { Scale = 0.95 }, 0.15)
 		task.delay(settings.reduceMotion and 0 or 0.15, function()
-			if scale.Scale <= 0.951 then
+			if mine == openToken then
 				window.Visible = false
 			end
 		end)
@@ -164,7 +193,7 @@ end
 -- traffic lights
 local lights = make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(22, 20), Size = UDim2.fromOffset(80, 16) }, window)
 make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8) }, lights)
-local expanded = true
+local expanded = false
 for i, col in { RED, YEL, GRN } do
 	local b = make("TextButton", { Size = UDim2.fromOffset(16, 16), BackgroundColor3 = col, Text = "", AutoButtonColor = false, LayoutOrder = i }, lights)
 	corner(b, 8)
@@ -243,9 +272,26 @@ vJob.TextSize = 24
 
 -- PLAYERS
 local plist = page("Players")
+local searchBox = make("TextBox", {
+	Size = UDim2.new(1, -8, 0, 40),
+	BackgroundColor3 = CARD,
+	PlaceholderText = "Search players",
+	PlaceholderColor3 = SUB,
+	Text = "",
+	TextColor3 = TXT,
+	TextSize = 15,
+	Font = Enum.Font.GothamMedium,
+	ClearTextOnFocus = false,
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, plist)
+corner(searchBox, 14)
+surface(searchBox, 0.4)
+make("UIPadding", { PaddingLeft = UDim.new(0, 14) }, searchBox)
+
 local scroll = make("ScrollingFrame", {
 	BackgroundTransparency = 1,
-	Size = UDim2.fromScale(1, 1),
+	Position = UDim2.fromOffset(0, 48),
+	Size = UDim2.new(1, 0, 1, -48),
 	CanvasSize = UDim2.new(),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 	ScrollBarThickness = 3,
@@ -258,7 +304,7 @@ local catcher = make("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTra
 local menu = make("Frame", { BackgroundColor3 = Color3.fromRGB(28, 28, 28), Size = UDim2.fromOffset(240, 0), Visible = false, ZIndex = 51 }, gui)
 corner(menu, 22)
 stroke(menu, 0.88)
-surface(menu, 0.25)
+surface(menu, 0.42)
 addBlur(menu, Config.MenuBlur)
 make("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, menu)
 make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, menu)
@@ -291,6 +337,10 @@ local function trackPlayer(t: Player)
 	end
 end
 
+lp.CharacterAdded:Connect(function()
+	tracking = nil
+end)
+
 local menuItems = {
 	{ "View Avatar", function(t) profile.show(t) end },
 	{ "Inspect Avatar Items", function(t) pcall(function() GuiService:InspectPlayerFromUserId(t.UserId) end) end },
@@ -305,7 +355,6 @@ local menuTarget: Player? = nil
 for i, item in menuItems do
 	if item == "---" then
 		local d = make("Frame", { BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.9, Size = UDim2.new(1, 0, 0, 1), LayoutOrder = i, ZIndex = 52 }, menu)
-		make("UIPadding", {}, d)
 	else
 		local b = make("TextButton", { BackgroundColor3 = TXT, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 42), Text = "", AutoButtonColor = false, LayoutOrder = i, ZIndex = 52 }, menu)
 		corner(b, 12)
@@ -333,35 +382,90 @@ local function openMenu(t: Player, at: Vector2)
 	menu.Visible = true
 end
 
--- profile card (bust + name)
+-- profile card (real avatar bust from Roblox, like the reference)
 do
-	local card = make("Frame", { BackgroundColor3 = BG, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(300, 380), Visible = false, ZIndex = 60 }, gui)
-	corner(card, 22)
+	local card = make("Frame", { BackgroundColor3 = BG, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(340, 480), Visible = false, ZIndex = 60, ClipsDescendants = true }, gui)
+	corner(card, 24)
 	stroke(card, 0.88)
-	surface(card, 0.15)
+	surface(card, 0.3)
 	addBlur(card, Config.WindowBlur)
-	local img = make("ImageLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(40, 20), Size = UDim2.fromOffset(220, 220), ZIndex = 61 }, card)
-	local nm = label(card, "", 24, TXT, true)
-	nm.Position = UDim2.fromOffset(24, 252)
-	nm.Size = UDim2.new(1, -48, 0, 30)
-	nm.ZIndex = 61
+
+	local img = make("ImageLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 330), ScaleType = Enum.ScaleType.Crop, ZIndex = 61 }, card)
+	local fade = make("Frame", { BackgroundColor3 = BG, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 170), Size = UDim2.new(1, 0, 0, 160), ZIndex = 62 }, card)
+	make("UIGradient", {
+		Rotation = 90,
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.05) }),
+	}, fade)
+
+	local closeDot = make("TextButton", { Position = UDim2.fromOffset(22, 20), Size = UDim2.fromOffset(16, 16), BackgroundColor3 = RED, Text = "", AutoButtonColor = false, ZIndex = 65 }, card)
+	corner(closeDot, 8)
+	closeDot.MouseButton1Click:Connect(function() card.Visible = false end)
+	for i, col in { YEL, GRN } do
+		local d = make("Frame", { Position = UDim2.fromOffset(22 + i * 24, 20), Size = UDim2.fromOffset(16, 16), BackgroundColor3 = col, ZIndex = 65 }, card)
+		corner(d, 8)
+	end
+	local title = label(card, "Profile", 17, TXT, true)
+	title.AnchorPoint = Vector2.new(0.5, 0)
+	title.Position = UDim2.new(0.5, 0, 0, 18)
+	title.Size = UDim2.fromOffset(120, 20)
+	title.TextXAlignment = Enum.TextXAlignment.Center
+	title.ZIndex = 65
+
+	local head = make("ImageLabel", { Position = UDim2.fromOffset(24, 296), Size = UDim2.fromOffset(52, 52), BackgroundColor3 = CARD, ZIndex = 63 }, card)
+	corner(head, 26)
+	local nm = label(card, "", 22, TXT, true)
+	nm.Position = UDim2.fromOffset(88, 298)
+	nm.Size = UDim2.new(1, -112, 0, 26)
+	nm.ZIndex = 63
 	local un = label(card, "", 15, SUB)
-	un.Position = UDim2.fromOffset(24, 284)
-	un.Size = UDim2.new(1, -48, 0, 22)
-	un.ZIndex = 61
-	local close = make("TextButton", { Position = UDim2.new(0, 24, 1, -52), Size = UDim2.new(1, -48, 0, 38), BackgroundColor3 = CARD, Text = "Close", TextColor3 = TXT, TextSize = 15, Font = Enum.Font.GothamMedium, ZIndex = 61 }, card)
-	corner(close, 12)
-	close.MouseButton1Click:Connect(function() card.Visible = false end)
+	un.Position = UDim2.fromOffset(88, 324)
+	un.Size = UDim2.new(1, -112, 0, 20)
+	un.ZIndex = 63
+
+	local more = label(card, "More Info", 16, SUB, true)
+	more.Position = UDim2.fromOffset(24, 364)
+	more.Size = UDim2.new(1, -48, 0, 20)
+	more.ZIndex = 63
+	local function infoRow(y, key)
+		local k = label(card, key, 15, SUB)
+		k.Position = UDim2.fromOffset(24, y)
+		k.Size = UDim2.fromOffset(150, 22)
+		k.ZIndex = 63
+		local v = label(card, "", 15, TXT)
+		v.AnchorPoint = Vector2.new(1, 0)
+		v.Position = UDim2.new(1, -24, 0, y)
+		v.Size = UDim2.fromOffset(150, 22)
+		v.TextXAlignment = Enum.TextXAlignment.Right
+		v.ZIndex = 63
+		return v
+	end
+	local vAge = infoRow(392, "Account age")
+	local vId = infoRow(418, "User ID")
+	local vPrem = infoRow(444, "Premium")
+
+	local token = 0
 	profile = {
 		show = function(t: Player)
+			token += 1
+			local mine = token
 			nm.Text = t.DisplayName
 			un.Text = "@" .. t.Name
+			vAge.Text = tostring(t.AccountAge) .. " days"
+			vId.Text = tostring(t.UserId)
+			vPrem.Text = t.MembershipType == Enum.MembershipType.Premium and "Yes" or "No"
 			img.Image = ""
+			head.Image = ""
 			card.Visible = true
 			task.spawn(function()
 				local ok, res = pcall(Players.GetUserThumbnailAsync, Players, t.UserId, Enum.ThumbnailType.AvatarBust, Enum.ThumbnailSize.Size420x420)
-				if ok then
+				if ok and mine == token then
 					img.Image = res
+				end
+			end)
+			task.spawn(function()
+				local ok, res = pcall(Players.GetUserThumbnailAsync, Players, t.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+				if ok and mine == token then
+					head.Image = res
 				end
 			end)
 		end,
@@ -402,9 +506,20 @@ local function addRow(plr: Player)
 	f.MouseButton1Click:Connect(function()
 		openMenu(plr, UIS:GetMouseLocation())
 	end)
+	f.MouseEnter:Connect(function() tw(f, { BackgroundTransparency = 0.25 }, 0.1) end)
+	f.MouseLeave:Connect(function() tw(f, { BackgroundTransparency = 0.4 }, 0.1) end)
 	rows[plr] = f
 	refreshCounts()
 end
+
+local function filterRows()
+	local q = string.lower(searchBox.Text)
+	for plr, f in rows do
+		f.Visible = q == "" or string.find(string.lower(plr.Name), q, 1, true) ~= nil
+			or string.find(string.lower(plr.DisplayName), q, 1, true) ~= nil
+	end
+end
+searchBox:GetPropertyChangedSignal("Text"):Connect(filterRows)
 
 for _, p in Players:GetPlayers() do
 	addRow(p)
@@ -451,6 +566,64 @@ bigButton("Unban UserId", 0.5, CARD, function()
 	if id then act("Unban", id) else toast("fail: invalid id") end
 end)
 
+-- ANNOUNCE
+local ann = page("Announce")
+local annBox = make("TextBox", {
+	Size = UDim2.new(1, 0, 0, 120),
+	BackgroundColor3 = CARD,
+	PlaceholderText = "Announcement text (max 200 chars)",
+	PlaceholderColor3 = SUB,
+	Text = "",
+	TextColor3 = TXT,
+	TextSize = 16,
+	Font = Enum.Font.GothamMedium,
+	ClearTextOnFocus = false,
+	MultiLine = true,
+	TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Top,
+}, ann)
+corner(annBox, 14)
+surface(annBox, 0.4)
+make("UIPadding", { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16), PaddingTop = UDim.new(0, 12) }, annBox)
+
+local durBox = make("TextBox", {
+	Position = UDim2.fromOffset(0, 136),
+	Size = UDim2.new(0.35, 0, 0, 48),
+	BackgroundColor3 = CARD,
+	PlaceholderText = "Seconds (3-30)",
+	PlaceholderColor3 = SUB,
+	Text = "8",
+	TextColor3 = TXT,
+	TextSize = 16,
+	Font = Enum.Font.GothamMedium,
+	ClearTextOnFocus = false,
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, ann)
+corner(durBox, 14)
+surface(durBox, 0.4)
+make("UIPadding", { PaddingLeft = UDim.new(0, 16) }, durBox)
+
+local sendBtn = make("TextButton", {
+	Position = UDim2.new(0.35, 8, 0, 136),
+	Size = UDim2.new(0.65, -8, 0, 48),
+	BackgroundColor3 = Color3.fromRGB(235, 235, 235),
+	BackgroundTransparency = 0,
+	Text = "Send announcement",
+	TextColor3 = Color3.fromRGB(20, 20, 20),
+	TextSize = 16,
+	Font = Enum.Font.GothamBold,
+}, ann)
+corner(sendBtn, 14)
+sendBtn.MouseButton1Click:Connect(function()
+	local secs = tonumber(durBox.Text) or 8
+	local ok, msg = rf:InvokeServer("Announce", annBox.Text, secs)
+	toast((ok and "ok: " or "fail: ") .. tostring(msg))
+	if ok then
+		annBox.Text = ""
+	end
+end)
+
 -- SETTINGS (same toggles idea as the reference)
 local setp = page("Settings")
 local function toggleRow(y, title, desc, key, onChange)
@@ -479,10 +652,10 @@ toggleRow(140, "Bold text", "Heavier weight for all labels.", "bold", applyBold)
 ----------------------------------------------------------------------
 -- floating pill nav (blurred, like the reference)
 ----------------------------------------------------------------------
-local pill = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 10), Size = UDim2.fromOffset(420, 52), BackgroundColor3 = Color3.fromRGB(24, 24, 24) }, window)
+local pill = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 10), Size = UDim2.fromOffset(520, 52), BackgroundColor3 = Color3.fromRGB(24, 24, 24) }, window)
 corner(pill, 26)
 stroke(pill, 0.85)
-surface(pill, 0.2)
+surface(pill, 0.4)
 addBlur(pill, Config.PillBlur)
 make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 4) }, pill)
 
@@ -495,7 +668,7 @@ local function select(name)
 		tw(b, { BackgroundTransparency = n == name and 0.6 or 1 }, 0.15)
 	end
 end
-for _, name in { "Home", "Players", "Moderation", "Settings" } do
+for _, name in { "Home", "Players", "Moderation", "Announce", "Settings" } do
 	local b = make("TextButton", { Size = UDim2.fromOffset(96, 40), BackgroundColor3 = Color3.fromRGB(110, 110, 110), BackgroundTransparency = 1, Text = name, TextColor3 = TXT, TextSize = 15, Font = Enum.Font.GothamMedium, AutoButtonColor = false }, pill)
 	corner(b, 20)
 	navButtons[name] = b
@@ -507,6 +680,10 @@ select("Home")
 -- toggle key
 ----------------------------------------------------------------------
 UIS.InputBegan:Connect(function(input, gpe)
+	if input.KeyCode == Enum.KeyCode.Escape and menu.Visible then
+		closeMenu()
+		return
+	end
 	if gpe or input.KeyCode ~= Config.ToggleKey then
 		return
 	end

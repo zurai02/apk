@@ -4,6 +4,7 @@ local RS = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
 
 local Config = require(RS:WaitForChild("AdminConfig"))
 local rf = RS:WaitForChild("AdminRF", 15)
@@ -16,6 +17,7 @@ end
 if not rf:InvokeServer("IsAdmin") then
 	return
 end
+local isOwnerUser = rf:InvokeServer("IsOwner") == true
 
 -- palette (matches reference: near-black, soft grey cards)
 local BG = Color3.fromRGB(15, 15, 15)
@@ -131,8 +133,12 @@ local window = make("Frame", {
 }, gui)
 corner(window, 24)
 stroke(window, 0.88)
-surface(window, 0.18)
+surface(window, 0.08)
 addBlur(window, Config.WindowBlur)
+make("UIGradient", {
+	Rotation = 90,
+	Color = ColorSequence.new(Color3.fromRGB(34, 34, 36), Color3.fromRGB(12, 12, 13)),
+}, window)
 local scale = make("UIScale", { Scale = 1 }, window)
 
 -- drag by the top bar (created first so buttons render above it)
@@ -251,8 +257,8 @@ end
 
 -- HOME
 local home = page("Home")
-local function statCard(x, title)
-	local c = make("Frame", { BackgroundColor3 = CARD, Position = UDim2.new(x, x == 0 and 0 or 6, 0, 0), Size = UDim2.new(1 / 3, -8, 0, 110) }, home)
+local function statCard(x, title, y)
+	local c = make("Frame", { BackgroundColor3 = CARD, Position = UDim2.new(x, x == 0 and 0 or 6, 0, y or 0), Size = UDim2.new(1 / 3, -8, 0, 110) }, home)
 	corner(c, 18)
 	surface(c, 0.35)
 	local t = label(c, title, 14, SUB)
@@ -269,6 +275,25 @@ local vJob = statCard(2 / 3, "Server id")
 vUser.Text = tostring(lp.UserId)
 vJob.Text = game.JobId == "" and "studio" or game.JobId:sub(1, 8)
 vJob.TextSize = 24
+
+local vUp = statCard(0, "Uptime", 126)
+local vPing = statCard(1 / 3, "Ping", 126)
+local vFps = statCard(2 / 3, "FPS", 126)
+task.spawn(function()
+	local frames, last = 0, os.clock()
+	RunService.RenderStepped:Connect(function()
+		frames += 1
+	end)
+	while true do
+		task.wait(1)
+		local now = os.clock()
+		vFps.Text = tostring(math.floor(frames / (now - last) + 0.5))
+		frames, last = 0, now
+		local t = math.floor(workspace.DistributedGameTime)
+		vUp.Text = string.format("%d:%02d:%02d", t // 3600, (t % 3600) // 60, t % 60)
+		vPing.Text = tostring(math.floor(lp:GetNetworkPing() * 2000 + 0.5)) .. " ms"
+	end
+end)
 
 -- PLAYERS
 local plist = page("Players")
@@ -303,15 +328,14 @@ make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.Name
 local catcher = make("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", Visible = false, ZIndex = 50 }, gui)
 local menu = make("Frame", { BackgroundColor3 = Color3.fromRGB(28, 28, 28), Size = UDim2.fromOffset(240, 0), Visible = false, ZIndex = 51 }, gui)
 corner(menu, 22)
-stroke(menu, 0.7)
-surface(menu, 0.5)
+stroke(menu, 0.8)
+surface(menu, 0.3)
 addBlur(menu, Config.MenuBlur)
 make("UIGradient", {
 	Rotation = 135,
 	Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0),
-		NumberSequenceKeypoint.new(0.5, 0.35),
-		NumberSequenceKeypoint.new(1, 0.1),
+		NumberSequenceKeypoint.new(1, 0.12),
 	}),
 }, menu)
 make("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, menu)
@@ -355,8 +379,12 @@ local menuItems = {
 	"---",
 	{ "Kick", function(t) act("Kick", t.UserId) end, true },
 	{ "Ban", function(t) act("Ban", t.UserId) end, true },
-	{ "Track", trackPlayer },
+	{ "Mute / Unmute", function(t) act("Mute", t.UserId) end },
+	{ "Freeze / Unfreeze", function(t) act("Freeze", t.UserId) end },
 	"---",
+	{ "Heal", function(t) act("Heal", t.UserId) end },
+	{ "Kill", function(t) act("Kill", t.UserId) end, true },
+	{ "Track", trackPlayer },
 	{ "Teleport To", function(t) act("Goto", t.UserId) end },
 }
 local menuTarget: Player? = nil
@@ -365,12 +393,10 @@ for i, item in menuItems do
 		local d = make("Frame", { BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.9, Size = UDim2.new(1, 0, 0, 1), LayoutOrder = i, ZIndex = 52 }, menu)
 	else
 		local danger = item[3] == true
-		local restT = danger and 0.88 or 1
-		local hoverT = danger and 0.7 or 0.9
+		local restT = danger and 0.94 or 1
+		local hoverT = danger and 0.82 or 0.9
 		local b = make("TextButton", { BackgroundColor3 = danger and DANGER or TXT, BackgroundTransparency = restT, Size = UDim2.new(1, 0, 0, 42), Text = "", AutoButtonColor = false, LayoutOrder = i, ZIndex = 52 }, menu)
-		if danger then
-			stroke(b, 0.82).Color = DANGER
-		end
+
 		corner(b, 12)
 		local l = label(b, item[1], 16, item[3] and DANGER or TXT)
 		l.Position = UDim2.fromOffset(14, 0)
@@ -391,7 +417,7 @@ end
 local function openMenu(t: Player, at: Vector2)
 	menuTarget = t
 	local vp = gui.AbsoluteSize
-	menu.Position = UDim2.fromOffset(math.clamp(at.X, 8, vp.X - 250), math.clamp(at.Y, 8, vp.Y - 380))
+	menu.Position = UDim2.fromOffset(math.clamp(at.X, 8, vp.X - 250), math.clamp(at.Y, 8, math.max(8, vp.Y - (#menuItems * 40 + 24))))
 	catcher.Visible = true
 	menu.Visible = true
 end
@@ -401,7 +427,7 @@ do
 	local card = make("Frame", { BackgroundColor3 = BG, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(340, 480), Visible = false, ZIndex = 60, ClipsDescendants = true }, gui)
 	corner(card, 24)
 	stroke(card, 0.88)
-	surface(card, 0.2)
+	surface(card, 0.1)
 	addBlur(card, Config.WindowBlur)
 
 	local img = make("ImageLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 330), ScaleType = Enum.ScaleType.Crop, ZIndex = 61 }, card)
@@ -580,6 +606,33 @@ bigButton("Unban UserId", 0.5, CARD, function()
 	if id then act("Unban", id) else toast("fail: invalid id") end
 end)
 
+local sdBtn = make("TextButton", {
+	Position = UDim2.fromOffset(0, 128),
+	Size = UDim2.new(1, 0, 0, 48),
+	BackgroundColor3 = DANGER,
+	BackgroundTransparency = 0.7,
+	Text = "Shut down server",
+	TextColor3 = TXT,
+	TextSize = 16,
+	Font = Enum.Font.GothamBold,
+}, mod)
+corner(sdBtn, 14)
+local armed = false
+sdBtn.MouseButton1Click:Connect(function()
+	if not armed then
+		armed = true
+		sdBtn.Text = "Press again to confirm"
+		task.delay(4, function()
+			armed = false
+			sdBtn.Text = "Shut down server"
+		end)
+		return
+	end
+	armed = false
+	sdBtn.Text = "Shut down server"
+	act("Shutdown", 0)
+end)
+
 -- ANNOUNCE
 local ann = page("Announce")
 local annBox = make("TextBox", {
@@ -638,6 +691,50 @@ sendBtn.MouseButton1Click:Connect(function()
 	end
 end)
 
+-- LOGS (owner only; server also refuses GetLogs for anyone else)
+local logp = page("Logs")
+local logScroll = make("ScrollingFrame", {
+	BackgroundTransparency = 1,
+	Size = UDim2.fromScale(1, 1),
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ScrollBarThickness = 3,
+	BorderSizePixel = 0,
+}, logp)
+make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, logScroll)
+local logRows, logCount = {}, 0
+local KIND_COLOR = { action = TXT, fail = YEL, SECURITY = DANGER, kill = DANGER, join = GRN, left = SUB }
+local function addLog(e)
+	if typeof(e) ~= "table" or typeof(e.T) ~= "number" then
+		return
+	end
+	logCount += 1
+	local l = label(logScroll, string.format("%s  [%s]  %s: %s", os.date("%H:%M:%S", e.T), tostring(e.Kind), tostring(e.Actor), tostring(e.Text)), 13, KIND_COLOR[e.Kind] or TXT)
+	l.Size = UDim2.new(1, -8, 0, 0)
+	l.AutomaticSize = Enum.AutomaticSize.Y
+	l.TextWrapped = true
+	l.LayoutOrder = logCount
+	table.insert(logRows, l)
+	if #logRows > 300 then
+		table.remove(logRows, 1):Destroy()
+	end
+	logScroll.CanvasPosition = Vector2.new(0, 1e6)
+end
+if isOwnerUser then
+	task.spawn(function()
+		local ev = RS:WaitForChild("AdminLogPush", 10)
+		if ev then
+			ev.OnClientEvent:Connect(addLog)
+		end
+		local ok, list = rf:InvokeServer("GetLogs")
+		if ok and typeof(list) == "table" then
+			for _, e in list do
+				addLog(e)
+			end
+		end
+	end)
+end
+
 -- SETTINGS (same toggles idea as the reference)
 local setp = page("Settings")
 local function toggleRow(y, title, desc, key, onChange)
@@ -666,10 +763,10 @@ toggleRow(140, "Bold text", "Heavier weight for all labels.", "bold", applyBold)
 ----------------------------------------------------------------------
 -- floating pill nav (blurred, like the reference)
 ----------------------------------------------------------------------
-local pill = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 10), Size = UDim2.fromOffset(520, 52), BackgroundColor3 = Color3.fromRGB(24, 24, 24) }, window)
+local pill = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 10), Size = UDim2.fromOffset(560, 52), BackgroundColor3 = Color3.fromRGB(24, 24, 24) }, window)
 corner(pill, 26)
 stroke(pill, 0.85)
-surface(pill, 0.3)
+surface(pill, 0.18)
 addBlur(pill, Config.PillBlur)
 make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 4) }, pill)
 
@@ -682,8 +779,13 @@ local function select(name)
 		tw(b, { BackgroundTransparency = n == name and 0.6 or 1 }, 0.15)
 	end
 end
-for _, name in { "Home", "Players", "Moderation", "Announce", "Settings" } do
-	local b = make("TextButton", { Size = UDim2.fromOffset(96, 40), BackgroundColor3 = Color3.fromRGB(110, 110, 110), BackgroundTransparency = 1, Text = name, TextColor3 = TXT, TextSize = 15, Font = Enum.Font.GothamMedium, AutoButtonColor = false }, pill)
+local navNames = { "Home", "Players", "Moderation", "Announce" }
+if isOwnerUser then
+	table.insert(navNames, "Logs")
+end
+table.insert(navNames, "Settings")
+for _, name in navNames do
+	local b = make("TextButton", { Size = UDim2.fromOffset(86, 40), BackgroundColor3 = Color3.fromRGB(110, 110, 110), BackgroundTransparency = 1, Text = name, TextColor3 = TXT, TextSize = 14, Font = Enum.Font.GothamMedium, AutoButtonColor = false }, pill)
 	corner(b, 20)
 	navButtons[name] = b
 	b.MouseButton1Click:Connect(function() select(name) end)
@@ -702,6 +804,13 @@ UIS.InputBegan:Connect(function(input, gpe)
 		return
 	end
 	setOpen(not window.Visible)
+end)
+
+-- /admin in chat (command is registered in AdminPublic, owner-only effect)
+lp:GetAttributeChangedSignal("AdminToggle"):Connect(function()
+	if isOwnerUser then
+		setOpen(not window.Visible)
+	end
 end)
 
 applyBold()

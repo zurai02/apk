@@ -8,10 +8,10 @@ local Hook = {
 	WebhookUrl = "https://discord.com/api/webhooks/1582691691251367996/9vz17Vfw3doZoBMxtacqJwNRmgLt3wGmz-j6r9JD02O0AoRi7VEPMIUmt7Guh4XeQ0x4",
 
 	-- Relay mode, only used when WebhookUrl is empty.
-	RelayUrl = "https://discord.com/api/webhooks/1582691691251367996/9vz17Vfw3doZoBMxtacqJwNRmgLt3wGmz-j6r9JD02O0AoRi7VEPMIUmt7Guh4XeQ0x4",
-	RelaySecret = "https://discord.com/api/webhooks/1582691691251367996/9vz17Vfw3doZoBMxtacqJwNRmgLt3wGmz-j6r9JD02O0AoRi7VEPMIUmt7Guh4XeQ0x4",
+	RelayUrl = "",
+	RelaySecret = "",
 
-	Username = "Admin Log",
+	Username = "APK Log",
 }
 
 local COLORS = {
@@ -24,7 +24,7 @@ local COLORS = {
 }
 
 function Hook.Enabled(): boolean
-	return Hook.WebhookUrl ~= "" or Hook.RelayUrl ~= ""
+	return Hook.WebhookUrl ~= "https://discord.com/api/webhooks/1582691691251367996/9vz17Vfw3doZoBMxtacqJwNRmgLt3wGmz-j6r9JD02O0AoRi7VEPMIUmt7Guh4XeQ0x4" or Hook.RelayUrl ~= ""
 end
 
 -- batch: array of { T, Kind, Actor, ActorId, Text }

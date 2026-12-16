@@ -1,6 +1,9 @@
 -- ModuleScript. Place in ReplicatedStorage. Name: AdminConfig
+-- Clients can read this module. Never put secrets or webhook URLs here.
 local Config = {
-	-- Server is the only authority; the client never decides who is admin.
+	-- Only this user can use /admin in chat.
+	OwnerUserId = 5674181802,
+
 	AdminUserIds = {
 		5674181802, -- zurai02
 	},
@@ -9,17 +12,32 @@ local Config = {
 
 	ToggleKey = Enum.KeyCode.RightShift,
 
+	PanelName = "APK",
+
+	-- Optional nav icons. Paste your own uploaded image asset ids, like
+	-- Home = "rbxassetid://123456789". Empty means the nav shows text instead.
+	Icons = {
+		Home = "",
+		Players = "",
+		Moderation = "",
+		Announce = "",
+		Logs = "",
+		Settings = "",
+		Inbox = "",
+	},
+
 	-- UIBlur strength per surface. Higher = blurrier. Scale unverified, tune by eye.
 	WindowBlur = 28,
 	MenuBlur = 36,
 	PillBlur = 24,
 	BannerBlur = 18,
 
-	-- Admin Slayer chat title (granted when a non-admin kills an admin)
-	SlayerTitle = "Admin Slayer",
-	SlayerTitleColor = "#E5484D",
-	SlayerKillsRequired = 1,
-	PersistSlayerTitle = true, -- saves kill count in a DataStore
+	-- Chat title: shown on every player in a server while the owner or an admin
+	-- is in that same server. Title text is a guess ("heavens"), change if needed.
+	Title = "Heavens",
+	TitleColor = "#F5C84C",
+
+	PersistLogs = true, -- saves the audit log to a DataStore (log_YYYYMMDD)
 }
 
 return Config

@@ -29,7 +29,9 @@ local YEL = Color3.fromRGB(246, 196, 58)
 local GRN = Color3.fromRGB(100, 200, 80)
 local DANGER = Color3.fromRGB(235, 90, 80)
 
-local settings = { reduceMotion = false, reduceTransparency = false, bold = false }
+local settings = { reduceMotion = false, reduceTransparency = false, bold = false, speed = 1 }
+local SPEED_NAMES = { "Smooth", "Fast", "Instant" }
+local SPEED_MULT = { 1, 0.5, 0 }
 local labels = {}  -- { inst, boldFlag }
 local blurs = {}   -- UIBlur instances (max 10 active in-game per DevForum)
 local surfaces = {} -- { frame, baseTransparency }
@@ -57,7 +59,7 @@ local function stroke(p, t)
 end
 
 local function tw(obj, props, t)
-	local d = settings.reduceMotion and 0 or (t or 0.18)
+	local d = settings.reduceMotion and 0 or (t or 0.18) * SPEED_MULT[settings.speed]
 	TweenService:Create(obj, TweenInfo.new(d, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play()
 end
 
@@ -116,7 +118,7 @@ end
 -- root
 ----------------------------------------------------------------------
 local gui = make("ScreenGui", {
-	Name = "AdminPanel",
+	Name = Config.PanelName or "APK",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
 	DisplayOrder = 100,
@@ -127,7 +129,7 @@ local window = make("Frame", {
 	Name = "Window",
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromOffset(780, 520),
+	Size = UDim2.fromOffset(900, 580),
 	BackgroundColor3 = BG,
 	Visible = false,
 }, gui)
@@ -208,17 +210,17 @@ for i, col in { RED, YEL, GRN } do
 			setOpen(false)
 		else
 			expanded = not expanded
-			tw(window, { Size = expanded and UDim2.fromOffset(940, 620) or UDim2.fromOffset(780, 520) }, 0.2)
+			tw(window, { Size = expanded and UDim2.fromOffset(1040, 680) or UDim2.fromOffset(900, 580) }, 0.2)
 		end
 	end)
 end
 
 -- content + footer
-local content = make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(24, 84), Size = UDim2.new(1, -48, 1, -158) }, window)
-local footer = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0, 24, 1, -62), Size = UDim2.new(1, -48, 0, 44) }, window)
+local content = make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(296, 84), Size = UDim2.new(1, -320, 1, -164) }, window)
+local footer = make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0, 296, 1, -62), Size = UDim2.new(1, -320, 0, 44) }, window)
 
 local reasonBox = make("TextBox", {
-	Size = UDim2.new(0, 360, 1, 0),
+	Size = UDim2.new(0, 300, 1, 0),
 	BackgroundColor3 = CARD,
 	BackgroundTransparency = 0.2,
 	PlaceholderText = "Reason for kick / ban",
@@ -236,8 +238,45 @@ make("UIPadding", { PaddingLeft = UDim.new(0, 14) }, reasonBox)
 toastLabel = label(footer, "", 14, SUB)
 toastLabel.AnchorPoint = Vector2.new(1, 0)
 toastLabel.Position = UDim2.fromScale(1, 0)
-toastLabel.Size = UDim2.new(1, -380, 1, 0)
+toastLabel.Size = UDim2.new(1, -316, 1, 0)
 toastLabel.TextXAlignment = Enum.TextXAlignment.Right
+
+----------------------------------------------------------------------
+-- sidebar: big page title, player search, sub-navigation, brand
+----------------------------------------------------------------------
+local titleLabel = label(window, "Home", 36, TXT, true)
+titleLabel.Position = UDim2.fromOffset(28, 76)
+titleLabel.Size = UDim2.fromOffset(232, 44)
+
+local searchBox = make("TextBox", {
+	Position = UDim2.fromOffset(28, 134),
+	Size = UDim2.fromOffset(232, 44),
+	BackgroundColor3 = CARD,
+	PlaceholderText = "Search players...",
+	PlaceholderColor3 = SUB,
+	Text = "",
+	TextColor3 = TXT,
+	TextSize = 16,
+	Font = Enum.Font.GothamMedium,
+	ClearTextOnFocus = false,
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, window)
+corner(searchBox, 22)
+surface(searchBox, 0.35)
+stroke(searchBox, 0.92)
+make("UIPadding", { PaddingLeft = UDim.new(0, 18) }, searchBox)
+
+local sideList = make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(28, 198), Size = UDim2.fromOffset(232, 260) }, window)
+make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, sideList)
+
+local brand = label(window, Config.PanelName or "APK", 22, TXT, true)
+brand.AnchorPoint = Vector2.new(0, 1)
+brand.Position = UDim2.new(0, 28, 1, -34)
+brand.Size = UDim2.fromOffset(232, 26)
+local brandSub = label(window, "admin panel", 13, SUB)
+brandSub.AnchorPoint = Vector2.new(0, 1)
+brandSub.Position = UDim2.new(0, 28, 1, -14)
+brandSub.Size = UDim2.fromOffset(232, 18)
 
 local function act(action, userId, reason)
 	local ok, msg = rf:InvokeServer(action, userId, reason or reasonBox.Text)
@@ -248,17 +287,25 @@ end
 ----------------------------------------------------------------------
 -- pages
 ----------------------------------------------------------------------
-local pages = {}
+local pages = {} -- name -> { frame, subs = { { name, frame } } }
+local selectPage -- forward (do not name it "select": that is a Luau global)
 local function page(name)
 	local f = make("Frame", { Name = name, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false }, content)
-	pages[name] = f
+	pages[name] = { frame = f, subs = {} }
+	return f
+end
+local function sub(pageName, subName)
+	local f = make("Frame", { Name = subName, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false }, pages[pageName].frame)
+	table.insert(pages[pageName].subs, { name = subName, frame = f })
 	return f
 end
 
 -- HOME
-local home = page("Home")
-local function statCard(x, title, y)
-	local c = make("Frame", { BackgroundColor3 = CARD, Position = UDim2.new(x, x == 0 and 0 or 6, 0, y or 0), Size = UDim2.new(1 / 3, -8, 0, 110) }, home)
+page("Home")
+local homeA = sub("Home", "Overview")
+local homeB = sub("Home", "Performance")
+local function statCard(parent, x, title, y)
+	local c = make("Frame", { BackgroundColor3 = CARD, Position = UDim2.new(x, x == 0 and 0 or 6, 0, y or 0), Size = UDim2.new(1 / 3, -8, 0, 110) }, parent)
 	corner(c, 18)
 	surface(c, 0.35)
 	local t = label(c, title, 14, SUB)
@@ -269,16 +316,17 @@ local function statCard(x, title, y)
 	v.Size = UDim2.new(1, -32, 0, 44)
 	return v
 end
-local vPlayers = statCard(0, "Players online")
-local vUser = statCard(1 / 3, "Your UserId")
-local vJob = statCard(2 / 3, "Server id")
+local vPlayers = statCard(homeA, 0, "Players online")
+local vUser = statCard(homeA, 1 / 3, "Your UserId")
+local vJob = statCard(homeA, 2 / 3, "Server id")
 vUser.Text = tostring(lp.UserId)
 vJob.Text = game.JobId == "" and "studio" or game.JobId:sub(1, 8)
-vJob.TextSize = 24
+vJob.TextSize = 22
+vUser.TextSize = 22
 
-local vUp = statCard(0, "Uptime", 126)
-local vPing = statCard(1 / 3, "Ping", 126)
-local vFps = statCard(2 / 3, "FPS", 126)
+local vUp = statCard(homeB, 0, "Uptime")
+local vPing = statCard(homeB, 1 / 3, "Ping")
+local vFps = statCard(homeB, 2 / 3, "FPS")
 task.spawn(function()
 	local frames, last = 0, os.clock()
 	RunService.RenderStepped:Connect(function()
@@ -296,32 +344,18 @@ task.spawn(function()
 end)
 
 -- PLAYERS
-local plist = page("Players")
-local searchBox = make("TextBox", {
-	Size = UDim2.new(1, -8, 0, 40),
-	BackgroundColor3 = CARD,
-	PlaceholderText = "Search players",
-	PlaceholderColor3 = SUB,
-	Text = "",
-	TextColor3 = TXT,
-	TextSize = 15,
-	Font = Enum.Font.GothamMedium,
-	ClearTextOnFocus = false,
-	TextXAlignment = Enum.TextXAlignment.Left,
-}, plist)
-corner(searchBox, 14)
-surface(searchBox, 0.4)
-make("UIPadding", { PaddingLeft = UDim.new(0, 14) }, searchBox)
+page("Players")
+local playersSub = sub("Players", "All players")
 
 local scroll = make("ScrollingFrame", {
 	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(0, 48),
-	Size = UDim2.new(1, 0, 1, -48),
+	Position = UDim2.fromOffset(0, 0),
+	Size = UDim2.fromScale(1, 1),
 	CanvasSize = UDim2.new(),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 	ScrollBarThickness = 3,
 	BorderSizePixel = 0,
-}, plist)
+}, playersSub)
 make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.Name }, scroll)
 
 -- context menu (reference: View Avatar / Inspect / Kick / Ban / Track / ...)
@@ -559,7 +593,12 @@ local function filterRows()
 			or string.find(string.lower(plr.DisplayName), q, 1, true) ~= nil
 	end
 end
-searchBox:GetPropertyChangedSignal("Text"):Connect(filterRows)
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	if searchBox.Text ~= "" and pages.Players and not pages.Players.frame.Visible then
+		selectPage("Players")
+	end
+	filterRows()
+end)
 
 for _, p in Players:GetPlayers() do
 	addRow(p)
@@ -575,7 +614,9 @@ end)
 refreshCounts()
 
 -- MODERATION
-local mod = page("Moderation")
+page("Moderation")
+local mod = sub("Moderation", "Bans")
+local modServer = sub("Moderation", "Server")
 local idBox = make("TextBox", {
 	Size = UDim2.new(1, 0, 0, 48),
 	BackgroundColor3 = CARD,
@@ -607,7 +648,7 @@ bigButton("Unban UserId", 0.5, CARD, function()
 end)
 
 local sdBtn = make("TextButton", {
-	Position = UDim2.fromOffset(0, 128),
+	Position = UDim2.fromOffset(0, 0),
 	Size = UDim2.new(1, 0, 0, 48),
 	BackgroundColor3 = DANGER,
 	BackgroundTransparency = 0.7,
@@ -615,8 +656,13 @@ local sdBtn = make("TextButton", {
 	TextColor3 = TXT,
 	TextSize = 16,
 	Font = Enum.Font.GothamBold,
-}, mod)
+}, modServer)
 corner(sdBtn, 14)
+local sdNote = label(modServer, "Kicks every player and closes this server. Only the owner can do this.", 14, SUB)
+sdNote.Position = UDim2.fromOffset(0, 58)
+sdNote.Size = UDim2.new(1, 0, 0, 40)
+sdNote.TextWrapped = true
+sdNote.TextYAlignment = Enum.TextYAlignment.Top
 local armed = false
 sdBtn.MouseButton1Click:Connect(function()
 	if not armed then
@@ -634,7 +680,8 @@ sdBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ANNOUNCE
-local ann = page("Announce")
+page("Announce")
+local ann = sub("Announce", "Compose")
 local annBox = make("TextBox", {
 	Size = UDim2.new(1, 0, 0, 120),
 	BackgroundColor3 = CARD,
@@ -692,7 +739,8 @@ sendBtn.MouseButton1Click:Connect(function()
 end)
 
 -- LOGS (owner only; server also refuses GetLogs for anyone else)
-local logp = page("Logs")
+page("Logs")
+local logp = sub("Logs", "Live")
 local logScroll = make("ScrollingFrame", {
 	BackgroundTransparency = 1,
 	Size = UDim2.fromScale(1, 1),
@@ -703,8 +751,9 @@ local logScroll = make("ScrollingFrame", {
 }, logp)
 make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, logScroll)
 local logRows, logCount = {}, 0
+local unreadDot
 local KIND_COLOR = { action = TXT, fail = YEL, SECURITY = DANGER, kill = DANGER, join = GRN, left = SUB }
-local function addLog(e)
+local function addLog(e, silent)
 	if typeof(e) ~= "table" or typeof(e.T) ~= "number" then
 		return
 	end
@@ -715,6 +764,9 @@ local function addLog(e)
 	l.TextWrapped = true
 	l.LayoutOrder = logCount
 	table.insert(logRows, l)
+	if not silent and unreadDot and (e.Kind == "SECURITY" or e.Kind == "fail") and not (pages.Logs and pages.Logs.frame.Visible) then
+		unreadDot.Visible = true
+	end
 	if #logRows > 300 then
 		table.remove(logRows, 1):Destroy()
 	end
@@ -729,14 +781,16 @@ if isOwnerUser then
 		local ok, list = rf:InvokeServer("GetLogs")
 		if ok and typeof(list) == "table" then
 			for _, e in list do
-				addLog(e)
+				addLog(e, true)
 			end
 		end
 	end)
 end
 
 -- SETTINGS (same toggles idea as the reference)
-local setp = page("Settings")
+page("Settings")
+local setp = sub("Settings", "Appearance")
+local about = sub("Settings", "About")
 local function toggleRow(y, title, desc, key, onChange)
 	local t = label(setp, title, 17, TXT, true)
 	t.Position = UDim2.fromOffset(0, y)
@@ -756,12 +810,37 @@ local function toggleRow(y, title, desc, key, onChange)
 		onChange()
 	end)
 end
-toggleRow(0, "Reduce motion", "Tweens snap instead of animating.", "reduceMotion", function() end)
-toggleRow(70, "Reduce transparency", "Disables UIBlur and makes surfaces opaque.", "reduceTransparency", applyTransparency)
-toggleRow(140, "Bold text", "Heavier weight for all labels.", "bold", applyBold)
+local mt = label(setp, "Motion speed", 17, TXT, true)
+mt.Position = UDim2.fromOffset(0, 0)
+mt.Size = UDim2.new(1, -150, 0, 22)
+local md = label(setp, "Animation speed of elements.", 14, SUB)
+md.Position = UDim2.fromOffset(0, 24)
+md.Size = UDim2.new(1, -150, 0, 20)
+local mb = make("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 4), Size = UDim2.fromOffset(120, 36), BackgroundColor3 = CARD, Text = "Smooth", TextColor3 = TXT, TextSize = 15, Font = Enum.Font.GothamMedium, AutoButtonColor = false }, setp)
+corner(mb, 18)
+stroke(mb, 0.9)
+mb.MouseButton1Click:Connect(function()
+	settings.speed = settings.speed % 3 + 1
+	mb.Text = SPEED_NAMES[settings.speed]
+end)
+toggleRow(70, "Reduce motion", "Tweens snap instead of animating.", "reduceMotion", function() end)
+toggleRow(140, "Reduce transparency", "Disables UIBlur and makes surfaces opaque.", "reduceTransparency", applyTransparency)
+toggleRow(210, "Bold text", "Heavier weight for all labels.", "bold", applyBold)
+
+local function aboutLine(y, text, size, color, bold)
+	local l = label(about, text, size, color, bold)
+	l.Position = UDim2.fromOffset(0, y)
+	l.Size = UDim2.new(1, 0, 0, size + 8)
+	return l
+end
+aboutLine(0, (Config.PanelName or "APK") .. " admin panel", 24, TXT, true)
+aboutLine(44, "Signed in as " .. lp.Name .. (isOwnerUser and " (owner)" or " (admin)"), 15, TXT)
+aboutLine(78, "Toggle key: " .. Config.ToggleKey.Name, 15, SUB)
+aboutLine(108, "Owner chat command: /admin", 15, SUB)
+aboutLine(138, "UIBlur is a Studio beta. Tune strengths in AdminConfig.", 15, SUB)
 
 ----------------------------------------------------------------------
--- floating pill nav (blurred, like the reference)
+-- floating pill nav (icons from Config.Icons, text if no icon id) + account pill
 ----------------------------------------------------------------------
 local pill = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 10), Size = UDim2.fromOffset(560, 52), BackgroundColor3 = Color3.fromRGB(24, 24, 24) }, window)
 corner(pill, 26)
@@ -771,26 +850,109 @@ addBlur(pill, Config.PillBlur)
 make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 4) }, pill)
 
 local navButtons = {}
-local function select(name)
-	for n, f in pages do
-		f.Visible = (n == name)
+local sideItems = {}
+
+local function showSub(pname, idx)
+	-- reason box only where kick/ban reasons are used: Players page, Moderation > Bans
+	reasonBox.Visible = pname == "Players" or (pname == "Moderation" and idx == 1)
+	local pg = pages[pname]
+	for i, sp in pg.subs do
+		sp.frame.Visible = (i == idx)
 	end
+	for i, b in sideItems do
+		tw(b, { BackgroundTransparency = i == idx and 0.15 or 1 }, 0.12)
+	end
+end
+
+local function rebuildSide(pname)
+	for _, b in sideItems do
+		b:Destroy()
+	end
+	table.clear(sideItems)
+	for i, sp in pages[pname].subs do
+		local b = make("TextButton", { Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = CARD, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, LayoutOrder = i }, sideList)
+		corner(b, 14)
+		local l = label(b, sp.name, 17, TXT)
+		l.Position = UDim2.fromOffset(16, 0)
+		l.Size = UDim2.new(1, -32, 1, 0)
+		b.MouseButton1Click:Connect(function()
+			showSub(pname, i)
+		end)
+		sideItems[i] = b
+	end
+end
+
+selectPage = function(name)
+	for n, pg in pages do
+		pg.frame.Visible = (n == name)
+	end
+	titleLabel.Text = name
+	rebuildSide(name)
+	showSub(name, 1)
 	for n, b in navButtons do
 		tw(b, { BackgroundTransparency = n == name and 0.6 or 1 }, 0.15)
 	end
+	if name == "Logs" and unreadDot then
+		unreadDot.Visible = false
+	end
 end
+
+local ICONS = Config.Icons or {}
 local navNames = { "Home", "Players", "Moderation", "Announce" }
 if isOwnerUser then
 	table.insert(navNames, "Logs")
 end
 table.insert(navNames, "Settings")
+local totalW = 12
 for _, name in navNames do
-	local b = make("TextButton", { Size = UDim2.fromOffset(86, 40), BackgroundColor3 = Color3.fromRGB(110, 110, 110), BackgroundTransparency = 1, Text = name, TextColor3 = TXT, TextSize = 14, Font = Enum.Font.GothamMedium, AutoButtonColor = false }, pill)
+	local id = ICONS[name]
+	local hasIcon = typeof(id) == "string" and id ~= ""
+	local w = hasIcon and 64 or 92
+	totalW += w + 4
+	local b = make("TextButton", { Size = UDim2.fromOffset(w, 40), BackgroundColor3 = Color3.fromRGB(110, 110, 110), BackgroundTransparency = 1, Text = hasIcon and "" or name, TextColor3 = TXT, TextSize = 14, Font = Enum.Font.GothamMedium, AutoButtonColor = false }, pill)
 	corner(b, 20)
+	if hasIcon then
+		make("ImageLabel", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(22, 22), Image = id }, b)
+	end
 	navButtons[name] = b
-	b.MouseButton1Click:Connect(function() select(name) end)
+	b.MouseButton1Click:Connect(function()
+		selectPage(name)
+	end)
 end
-select("Home")
+pill.Size = UDim2.fromOffset(totalW, 52)
+
+-- account pill (top right): inbox (owner, opens Logs, red dot on new fail/SECURITY) + your avatar
+local acct = make("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24, 0, 10), Size = UDim2.fromOffset(isOwnerUser and 112 or 60, 52), BackgroundColor3 = Color3.fromRGB(24, 24, 24) }, window)
+corner(acct, 26)
+stroke(acct, 0.85)
+surface(acct, 0.18)
+addBlur(acct, Config.PillBlur)
+local me = make("ImageButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.fromOffset(40, 40), BackgroundColor3 = CARD, AutoButtonColor = false }, acct)
+corner(me, 20)
+task.spawn(function()
+	local ok, res = pcall(Players.GetUserThumbnailAsync, Players, lp.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+	if ok then
+		me.Image = res
+	end
+end)
+me.MouseButton1Click:Connect(function()
+	profile.show(lp)
+end)
+if isOwnerUser then
+	local inboxId = ICONS.Inbox
+	local hasInbox = typeof(inboxId) == "string" and inboxId ~= ""
+	local inbox = make("TextButton", { Position = UDim2.fromOffset(8, 6), Size = UDim2.fromOffset(44, 40), BackgroundTransparency = 1, Text = hasInbox and "" or "Log", TextColor3 = TXT, TextSize = 14, Font = Enum.Font.GothamMedium, AutoButtonColor = false }, acct)
+	if hasInbox then
+		make("ImageLabel", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(22, 22), Image = inboxId }, inbox)
+	end
+	unreadDot = make("Frame", { Position = UDim2.new(1, -12, 0, 4), Size = UDim2.fromOffset(10, 10), BackgroundColor3 = DANGER, Visible = false, ZIndex = 5 }, inbox)
+	corner(unreadDot, 5)
+	inbox.MouseButton1Click:Connect(function()
+		selectPage("Logs")
+	end)
+end
+
+selectPage("Home")
 
 ----------------------------------------------------------------------
 -- toggle key

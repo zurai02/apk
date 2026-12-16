@@ -131,7 +131,7 @@ local window = make("Frame", {
 }, gui)
 corner(window, 24)
 stroke(window, 0.88)
-surface(window, 0.3)
+surface(window, 0.18)
 addBlur(window, Config.WindowBlur)
 local scale = make("UIScale", { Scale = 1 }, window)
 
@@ -303,9 +303,17 @@ make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.Name
 local catcher = make("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", Visible = false, ZIndex = 50 }, gui)
 local menu = make("Frame", { BackgroundColor3 = Color3.fromRGB(28, 28, 28), Size = UDim2.fromOffset(240, 0), Visible = false, ZIndex = 51 }, gui)
 corner(menu, 22)
-stroke(menu, 0.88)
-surface(menu, 0.42)
+stroke(menu, 0.7)
+surface(menu, 0.5)
 addBlur(menu, Config.MenuBlur)
+make("UIGradient", {
+	Rotation = 135,
+	Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.5, 0.35),
+		NumberSequenceKeypoint.new(1, 0.1),
+	}),
+}, menu)
 make("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, menu)
 make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, menu)
 menu.AutomaticSize = Enum.AutomaticSize.Y
@@ -356,14 +364,20 @@ for i, item in menuItems do
 	if item == "---" then
 		local d = make("Frame", { BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.9, Size = UDim2.new(1, 0, 0, 1), LayoutOrder = i, ZIndex = 52 }, menu)
 	else
-		local b = make("TextButton", { BackgroundColor3 = TXT, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 42), Text = "", AutoButtonColor = false, LayoutOrder = i, ZIndex = 52 }, menu)
+		local danger = item[3] == true
+		local restT = danger and 0.88 or 1
+		local hoverT = danger and 0.7 or 0.9
+		local b = make("TextButton", { BackgroundColor3 = danger and DANGER or TXT, BackgroundTransparency = restT, Size = UDim2.new(1, 0, 0, 42), Text = "", AutoButtonColor = false, LayoutOrder = i, ZIndex = 52 }, menu)
+		if danger then
+			stroke(b, 0.82).Color = DANGER
+		end
 		corner(b, 12)
 		local l = label(b, item[1], 16, item[3] and DANGER or TXT)
 		l.Position = UDim2.fromOffset(14, 0)
 		l.Size = UDim2.new(1, -28, 1, 0)
 		l.ZIndex = 53
-		b.MouseEnter:Connect(function() tw(b, { BackgroundTransparency = 0.92 }, 0.1) end)
-		b.MouseLeave:Connect(function() tw(b, { BackgroundTransparency = 1 }, 0.1) end)
+		b.MouseEnter:Connect(function() tw(b, { BackgroundTransparency = hoverT }, 0.1) end)
+		b.MouseLeave:Connect(function() tw(b, { BackgroundTransparency = restT }, 0.1) end)
 		b.MouseButton1Click:Connect(function()
 			local t = menuTarget
 			closeMenu()
@@ -387,7 +401,7 @@ do
 	local card = make("Frame", { BackgroundColor3 = BG, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(340, 480), Visible = false, ZIndex = 60, ClipsDescendants = true }, gui)
 	corner(card, 24)
 	stroke(card, 0.88)
-	surface(card, 0.3)
+	surface(card, 0.2)
 	addBlur(card, Config.WindowBlur)
 
 	local img = make("ImageLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 330), ScaleType = Enum.ScaleType.Crop, ZIndex = 61 }, card)
@@ -655,7 +669,7 @@ toggleRow(140, "Bold text", "Heavier weight for all labels.", "bold", applyBold)
 local pill = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 10), Size = UDim2.fromOffset(520, 52), BackgroundColor3 = Color3.fromRGB(24, 24, 24) }, window)
 corner(pill, 26)
 stroke(pill, 0.85)
-surface(pill, 0.4)
+surface(pill, 0.3)
 addBlur(pill, Config.PillBlur)
 make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 4) }, pill)
 

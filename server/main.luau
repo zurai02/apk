@@ -4,7 +4,6 @@ local RS = game:GetService("ReplicatedStorage")
 local Config = require(RS:WaitForChild("AdminConfig"))
 
 local TextService = game:GetService("TextService")
-local ServerStorage = game:GetService("ServerStorage")
 local DataStoreService = game:GetService("DataStoreService")
 
 local rf = Instance.new("RemoteFunction")
@@ -15,6 +14,134 @@ local announceEvent = Instance.new("RemoteEvent")
 announceEvent.Name = "AdminAnnounce"
 announceEvent.Parent = RS
 local lastAnnounce = 0
+local TextChatService = game:GetService("TextChatService")
+local muted: { [number]: boolean } = {}
+local frozen: { [number]: boolean } = {}
+
+----------------------------------------------------------------------
+-- audit log: console + last 300 in memory + live push to owner + DataStore
+----------------------------------------------------------------------
+local MAX_LOG = 300
+local logs = {}
+local pending = {}
+local logPush = Instance.new("RemoteEvent")
+logPush.Name = "AdminLogPush"
+logPush.Parent = RS
+
+local logStore = nil
+if Config.PersistLogs then
+	local okStore, st = pcall(function()
+		return DataStoreService:GetDataStore("AdminLogs")
+	end)
+	if okStore then
+		logStore = st
+	end
+end
+
+-- Optional Discord relay. Secrets live in ServerScriptService.AdminWebhook (never replicated).
+local okHook, Hook = pcall(function()
+	return require(script.Parent:FindFirstChild("AdminWebhook"))
+end)
+if not okHook then
+	Hook = nil
+end
+local hookPending = {}
+
+local function log(kind: string, actor: Player?, text)
+	local entry = {
+		T = os.time(),
+		Kind = kind,
+		Actor = actor and actor.Name or "server",
+		ActorId = actor and actor.UserId or 0,
+		Text = string.sub(tostring(text), 1, 300),
+	}
+	table.insert(logs, entry)
+	if #logs > MAX_LOG then
+		table.remove(logs, 1)
+	end
+	table.insert(pending, entry)
+	if Hook and Hook.Enabled() then
+		table.insert(hookPending, entry)
+		if #hookPending > 200 then
+			table.remove(hookPending, 1)
+		end
+	end
+	print(string.format("[Admin][%s] %s: %s", kind, entry.Actor, entry.Text))
+	for _, p in Players:GetPlayers() do
+		if p.UserId == Config.OwnerUserId then
+			logPush:FireClient(p, entry)
+		end
+	end
+end
+
+local function flushLogs()
+	if not logStore or #pending == 0 then
+		return
+	end
+	local batch = pending
+	pending = {}
+	local key = "log_" .. os.date("!%Y%m%d")
+	local ok, err = pcall(function()
+		logStore:UpdateAsync(key, function(old)
+			old = old or {}
+			for _, e in batch do
+				table.insert(old, e)
+			end
+			while #old > 1000 do
+				table.remove(old, 1)
+			end
+			return old
+		end)
+	end)
+	if not ok then
+		warn("[Admin] log flush failed: " .. tostring(err))
+		for _, e in batch do
+			table.insert(pending, e)
+		end
+		while #pending > 500 do
+			table.remove(pending, 1)
+		end
+	end
+end
+
+local function sendHook()
+	if not Hook or not Hook.Enabled() or #hookPending == 0 then
+		return
+	end
+	local batch = hookPending
+	hookPending = {}
+	Hook.Send(batch)
+end
+
+log("server", nil, "server started")
+
+task.spawn(function()
+	local n = 0
+	while true do
+		task.wait(10)
+		n += 1
+		sendHook()
+		if n % 6 == 0 then
+			flushLogs()
+		end
+	end
+end)
+game:BindToClose(function()
+	log("server", nil, "server closing")
+	flushLogs()
+	sendHook()
+end)
+
+task.spawn(function()
+	local channels = TextChatService:WaitForChild("TextChannels", 15)
+	local general = channels and channels:WaitForChild("RBXGeneral", 15)
+	if general then
+		general.ShouldDeliverCallback = function(message, _target)
+			local src = message.TextSource
+			return not (src and muted[src.UserId])
+		end
+	end
+end)
 
 local adminCache: { [number]: boolean } = {}
 
@@ -23,7 +150,7 @@ local function isAdmin(plr: Player): boolean
 	if cached ~= nil then
 		return cached
 	end
-	local result = table.find(Config.AdminUserIds, plr.UserId) ~= nil
+	local result = plr.UserId == Config.OwnerUserId or table.find(Config.AdminUserIds, plr.UserId) ~= nil
 	if not result and Config.GroupId > 0 then
 		local ok, rank = pcall(function()
 			return plr:GetRankInGroup(Config.GroupId)
@@ -32,6 +159,10 @@ local function isAdmin(plr: Player): boolean
 	end
 	adminCache[plr.UserId] = result
 	return result
+end
+
+local function isOwner(plr: Player): boolean
+	return plr.UserId == Config.OwnerUserId
 end
 
 -- rate limit: max 10 calls per 5 s per player
@@ -72,13 +203,20 @@ local function targetPlayer(caller: Player, userId): Player?
 		return nil
 	end
 	local t = Players:GetPlayerByUserId(userId)
-	if not t or t == caller or isAdmin(t) then
+	if not t or t == caller then
+		return nil
+	end
+	-- nobody can target the owner; only the owner can target other admins
+	if isOwner(t) or (isAdmin(t) and not isOwner(caller)) then
 		return nil
 	end
 	return t
 end
 
 rf.OnServerInvoke = function(plr: Player, action, a, b)
+	if action == "IsOwner" then
+		return isOwner(plr)
+	end
 	if action == "IsAdmin" then
 		return isAdmin(plr)
 	end
@@ -89,7 +227,6 @@ rf.OnServerInvoke = function(plr: Player, action, a, b)
 		return false, "slow down"
 	end
 	local reason = cleanReason(b)
-	print(string.format("[Admin] %s (%d): %s target=%s reason=%s", plr.Name, plr.UserId, action, tostring(a), reason))
 
 	if action == "Kick" then
 		local t = targetPlayer(plr, a)
@@ -104,7 +241,10 @@ rf.OnServerInvoke = function(plr: Player, action, a, b)
 			return false, "invalid target"
 		end
 		local online = Players:GetPlayerByUserId(a)
-		if online and isAdmin(online) then
+		if a == Config.OwnerUserId then
+			return false, "target is owner"
+		end
+		if not isOwner(plr) and ((online and isAdmin(online)) or table.find(Config.AdminUserIds, a)) then
 			return false, "target is admin"
 		end
 		local ok, err = pcall(function()
@@ -127,6 +267,62 @@ rf.OnServerInvoke = function(plr: Player, action, a, b)
 			Players:UnbanAsync({ UserIds = { a }, ApplyToUniverse = true })
 		end)
 		return ok, ok and ("unbanned " .. a) or tostring(err)
+
+	elseif action == "GetLogs" then
+		if not isOwner(plr) then
+			return false, "owner only"
+		end
+		return true, logs
+
+	elseif action == "Mute" then
+		local t = targetPlayer(plr, a)
+		if not t then
+			return false, "invalid target"
+		end
+		muted[t.UserId] = not muted[t.UserId] or nil
+		return true, (muted[t.UserId] and "muted " or "unmuted ") .. t.Name
+
+	elseif action == "Freeze" then
+		local t = targetPlayer(plr, a)
+		if not t then
+			return false, "invalid target"
+		end
+		frozen[t.UserId] = not frozen[t.UserId] or nil
+		local hrp = t.Character and t.Character:FindFirstChild("HumanoidRootPart")
+		if hrp then
+			hrp.Anchored = frozen[t.UserId] == true
+		end
+		return true, (frozen[t.UserId] and "froze " or "unfroze ") .. t.Name
+
+	elseif action == "Heal" then
+		if typeof(a) ~= "number" then
+			return false, "invalid target"
+		end
+		local t = Players:GetPlayerByUserId(a)
+		local hum = t and t.Character and t.Character:FindFirstChildOfClass("Humanoid")
+		if not (t and hum) then
+			return false, "no character"
+		end
+		hum.Health = hum.MaxHealth
+		return true, "healed " .. t.Name
+
+	elseif action == "Kill" then
+		local t = targetPlayer(plr, a)
+		local hum = t and t.Character and t.Character:FindFirstChildOfClass("Humanoid")
+		if not (t and hum) then
+			return false, "invalid target"
+		end
+		hum.Health = 0
+		return true, "killed " .. t.Name
+
+	elseif action == "Shutdown" then
+		if not isOwner(plr) then
+			return false, "owner only"
+		end
+		for _, p in Players:GetPlayers() do
+			p:Kick("Server closed by admin: " .. reason)
+		end
+		return true, "shutting down"
 
 	elseif action == "Announce" then
 		if typeof(a) ~= "string" then
@@ -170,78 +366,71 @@ rf.OnServerInvoke = function(plr: Player, action, a, b)
 end
 
 ----------------------------------------------------------------------
--- Admin Slayer: a non-admin who kills an admin gets a chat title.
--- Kill sources:
---  1. Classic "creator" ObjectValue tag on the victim Humanoid (Value = killer Player).
---  2. Your own damage code: ServerStorage.AdminKillReport:Fire(killerPlayer, victimPlayer)
--- Use only one source per kill, or kills count twice.
+-- title: everyone in a server gets the chat title while the owner or any
+-- admin is present in that same server (AdminTitle attribute, read by AdminPublic)
 ----------------------------------------------------------------------
-local killReport = Instance.new("BindableEvent")
-killReport.Name = "AdminKillReport"
-killReport.Parent = ServerStorage
-
-local storeOk, store = pcall(function()
-	return DataStoreService:GetDataStore("AdminSlayerKills")
+local function refreshTitles()
+	local present = false
+	for _, p in Players:GetPlayers() do
+		if isAdmin(p) then
+			present = true
+			break
+		end
+	end
+	for _, p in Players:GetPlayers() do
+		p:SetAttribute("AdminTitle", present)
+	end
+end
+Players.PlayerAdded:Connect(function()
+	task.spawn(refreshTitles)
 end)
-if not storeOk or not Config.PersistSlayerTitle then
-	store = nil
-end
+Players.PlayerRemoving:Connect(function()
+	task.defer(refreshTitles)
+end)
+task.spawn(refreshTitles)
 
-local function awardKill(killer, victim)
-	if typeof(killer) ~= "Instance" or typeof(victim) ~= "Instance" then
-		return
-	end
-	if not (killer:IsA("Player") and victim:IsA("Player")) or killer == victim then
-		return
-	end
-	if not isAdmin(victim) or isAdmin(killer) then
-		return
-	end
-	local n = (killer:GetAttribute("AdminKills") or 0) + 1
-	killer:SetAttribute("AdminKills", n)
-	if store then
-		task.spawn(function()
-			pcall(function()
-				store:SetAsync(tostring(killer.UserId), n)
-			end)
-		end)
-	end
-end
-killReport.Event:Connect(awardKill)
-
-local function hookCharacter(plr: Player, char: Model)
-	local hum = char:WaitForChild("Humanoid", 10)
-	if not hum then
-		return
-	end
-	hum.Died:Connect(function()
-		local tag = hum:FindFirstChild("creator")
-		if tag and tag:IsA("ObjectValue") then
-			awardKill(tag.Value, plr)
+-- keep frozen players frozen after respawn
+local function watchFrozen(plr: Player)
+	plr.CharacterAdded:Connect(function(char)
+		if frozen[plr.UserId] then
+			local hrp = char:WaitForChild("HumanoidRootPart", 10)
+			if hrp then
+				hrp.Anchored = true
+			end
 		end
 	end)
 end
-
-local function onPlayer(plr: Player)
-	if store then
-		task.spawn(function()
-			local ok, saved = pcall(function()
-				return store:GetAsync(tostring(plr.UserId))
-			end)
-			if ok and typeof(saved) == "number" and plr.Parent then
-				plr:SetAttribute("AdminKills", (plr:GetAttribute("AdminKills") or 0) + saved)
-			end
-		end)
-	end
-	plr.CharacterAdded:Connect(function(char)
-		hookCharacter(plr, char)
-	end)
-	if plr.Character then
-		hookCharacter(plr, plr.Character)
-	end
+Players.PlayerAdded:Connect(watchFrozen)
+for _, p in Players:GetPlayers() do
+	watchFrozen(p)
 end
 
-Players.PlayerAdded:Connect(onPlayer)
+----------------------------------------------------------------------
+-- wrap the remote so every call is logged (ok / fail / unauthorized)
+----------------------------------------------------------------------
+local handle = rf.OnServerInvoke
+rf.OnServerInvoke = function(plr, action, a, b)
+	local ok, msg = handle(plr, action, a, b)
+	if action == "IsAdmin" or action == "IsOwner" or action == "GetLogs" then
+		return ok, msg
+	end
+	local detail = string.format("%s target=%s extra=%s -> %s", tostring(action), tostring(a), tostring(b), tostring(msg))
+	if ok then
+		log("action", plr, detail)
+	elseif msg == "denied" then
+		log("SECURITY", plr, "unauthorized call: " .. detail)
+	else
+		log("fail", plr, detail)
+	end
+	return ok, msg
+end
+
+Players.PlayerAdded:Connect(function(p)
+	log("join", p, "joined" .. (isAdmin(p) and " (admin)" or ""))
+end)
+Players.PlayerRemoving:Connect(function(p)
+	log("left", p, "left")
+end)
 for _, p in Players:GetPlayers() do
-	onPlayer(p)
+	log("join", p, "present at server start")
 end

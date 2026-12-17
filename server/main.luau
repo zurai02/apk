@@ -366,7 +366,7 @@ rf.OnServerInvoke = function(plr: Player, action, a, b)
 end
 
 ----------------------------------------------------------------------
--- title: everyone in a server gets the chat title while the owner or any
+-- title: everyone except the owner gets the chat title while the owner or any
 -- admin is present in that same server (AdminTitle attribute, read by AdminPublic)
 ----------------------------------------------------------------------
 local function refreshTitles()
@@ -378,7 +378,7 @@ local function refreshTitles()
 		end
 	end
 	for _, p in Players:GetPlayers() do
-		p:SetAttribute("AdminTitle", present)
+		p:SetAttribute("AdminTitle", present and not isOwner(p))
 	end
 end
 Players.PlayerAdded:Connect(function()

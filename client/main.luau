@@ -38,6 +38,9 @@ local surfaces = {} -- { frame, baseTransparency }
 
 local function make(class, props, parent)
 	local i = Instance.new(class)
+	if i:IsA("GuiObject") then
+		i.BorderSizePixel = 0
+	end
 	for k, v in props do
 		i[k] = v
 	end
@@ -63,19 +66,13 @@ local function tw(obj, props, t)
 	TweenService:Create(obj, TweenInfo.new(d, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play()
 end
 
--- UIBlur: property name `Strength` taken from a DevForum thread, unverified.
--- Wrapped in pcall so a rename or missing beta flag cannot break the UI.
-local function addBlur(parent, strength)
-	local ok, b = pcall(function()
-		local u = Instance.new("UIBlur")
-		u.Strength = strength
-		u.Parent = parent
-		return u
-	end)
-	if ok then
+-- UIBlur.Strength is an enum (Light / Medium / Heavy). Config.ApplyBlur resolves it.
+local function addBlur(parent, strengthName)
+	local b = Config.ApplyBlur(parent, strengthName)
+	if b then
 		table.insert(blurs, b)
 	end
-	return ok and b or nil
+	return b
 end
 
 local function label(parent, text, size, color, bold)
@@ -114,6 +111,38 @@ local function surface(frame, base)
 	frame.BackgroundTransparency = base
 end
 
+-- Liquid glass: bright rim (UIStroke gradient) always. Sheen strip only when
+-- sheen=true, because UIListLayout would arrange an extra child frame.
+local function glass(frame, sheen)
+	local rim = frame:FindFirstChildOfClass("UIStroke") or stroke(frame, 0.55)
+	rim.Transparency = 0.55
+	make("UIGradient", {
+		Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 255, 255)),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.1),
+			NumberSequenceKeypoint.new(0.5, 0.85),
+			NumberSequenceKeypoint.new(1, 0.55),
+		}),
+		Rotation = 45,
+	}, rim)
+	if sheen then
+		local r = frame:FindFirstChildOfClass("UICorner")
+		local sh = make("Frame", {
+			Name = "Sheen",
+			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+			BackgroundTransparency = 0.94,
+			Size = UDim2.new(1, 0, 0, 56),
+			ZIndex = frame.ZIndex,
+			Active = false,
+		}, frame)
+		make("UICorner", { CornerRadius = r and r.CornerRadius or UDim.new(0, 12) }, sh)
+		make("UIGradient", {
+			Transparency = NumberSequence.new(0, 1),
+			Rotation = 90,
+		}, sh)
+	end
+end
+
 ----------------------------------------------------------------------
 -- root
 ----------------------------------------------------------------------
@@ -137,6 +166,7 @@ corner(window, 24)
 stroke(window, 0.88)
 surface(window, 0.08)
 addBlur(window, Config.WindowBlur)
+glass(window, true)
 make("UIGradient", {
 	Rotation = 90,
 	Color = ColorSequence.new(Color3.fromRGB(34, 34, 36), Color3.fromRGB(12, 12, 13)),
@@ -365,6 +395,7 @@ corner(menu, 22)
 stroke(menu, 0.8)
 surface(menu, 0.3)
 addBlur(menu, Config.MenuBlur)
+glass(menu, false)
 make("UIGradient", {
 	Rotation = 135,
 	Transparency = NumberSequence.new({
@@ -463,6 +494,7 @@ do
 	stroke(card, 0.88)
 	surface(card, 0.1)
 	addBlur(card, Config.WindowBlur)
+	glass(card, true)
 
 	local img = make("ImageLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 330), ScaleType = Enum.ScaleType.Crop, ZIndex = 61 }, card)
 	local fade = make("Frame", { BackgroundColor3 = BG, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 170), Size = UDim2.new(1, 0, 0, 160), ZIndex = 62 }, card)
@@ -847,6 +879,7 @@ corner(pill, 26)
 stroke(pill, 0.85)
 surface(pill, 0.18)
 addBlur(pill, Config.PillBlur)
+glass(pill, false)
 make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 4) }, pill)
 
 local navButtons = {}
@@ -927,6 +960,7 @@ corner(acct, 26)
 stroke(acct, 0.85)
 surface(acct, 0.18)
 addBlur(acct, Config.PillBlur)
+glass(acct, true)
 local me = make("ImageButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.fromOffset(40, 40), BackgroundColor3 = CARD, AutoButtonColor = false }, acct)
 corner(me, 20)
 task.spawn(function()

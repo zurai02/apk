@@ -1,5 +1,5 @@
 -- LocalScript. Place in StarterPlayer > StarterPlayerScripts. Name: AdminPublic
--- Runs for every player: announcement banner + Admin Slayer chat title.
+-- Runs for every player: announcement banner + presence chat title.
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -16,11 +16,11 @@ TextChatService.OnIncomingMessage = function(message)
 	local src = message.TextSource
 	if src then
 		local plr = Players:GetPlayerByUserId(src.UserId)
-		if plr and (plr:GetAttribute("AdminKills") or 0) >= Config.SlayerKillsRequired then
+		if plr and plr:GetAttribute("AdminTitle") == true then
 			props.PrefixText = string.format(
 				'<font color="%s">[%s]</font> %s',
-				Config.SlayerTitleColor,
-				Config.SlayerTitle,
+				Config.TitleColor,
+				Config.Title,
 				message.PrefixText
 			)
 		end
@@ -45,6 +45,7 @@ task.spawn(function()
 	gui.Parent = lp:WaitForChild("PlayerGui")
 
 	local banner = Instance.new("Frame")
+	banner.BorderSizePixel = 0
 	banner.AnchorPoint = Vector2.new(0.5, 0)
 	banner.Position = UDim2.new(0.5, 0, 0, -140)
 	banner.Size = UDim2.fromOffset(560, 92)
@@ -60,14 +61,10 @@ task.spawn(function()
 	s.Transparency = 0.88
 	s.Parent = banner
 
-	-- UIBlur property name `Strength` is from a DevForum thread, unverified.
-	pcall(function()
-		local u = Instance.new("UIBlur")
-		u.Strength = Config.BannerBlur
-		u.Parent = banner
-	end)
+	Config.ApplyBlur(banner, Config.BannerBlur)
 
 	local head = Instance.new("TextLabel")
+	head.BorderSizePixel = 0
 	head.BackgroundTransparency = 1
 	head.Position = UDim2.fromOffset(20, 10)
 	head.Size = UDim2.new(1, -40, 0, 18)
@@ -78,6 +75,7 @@ task.spawn(function()
 	head.Parent = banner
 
 	local body = Instance.new("TextLabel")
+	body.BorderSizePixel = 0
 	body.BackgroundTransparency = 1
 	body.Position = UDim2.fromOffset(20, 30)
 	body.Size = UDim2.new(1, -40, 1, -38)
@@ -130,4 +128,16 @@ task.spawn(function()
 		})
 		pump()
 	end)
+end)
+
+----------------------------------------------------------------------
+-- /admin chat command. Registered for everyone so it never shows in chat.
+-- It only flips a local attribute; the panel script exists only for the owner.
+----------------------------------------------------------------------
+local cmd = Instance.new("TextChatCommand")
+cmd.Name = "AdminOpenCommand"
+cmd.PrimaryAlias = "/admin"
+cmd.Parent = TextChatService
+cmd.Triggered:Connect(function()
+	lp:SetAttribute("AdminToggle", os.clock())
 end)
